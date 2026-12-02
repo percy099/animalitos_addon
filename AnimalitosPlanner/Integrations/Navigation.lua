@@ -264,7 +264,8 @@ function Navigation:ItemName(itemID)
     return name
 end
 
---- Name of another mage in the player's group (party or raid), or nil.
+--- Name and unit ("party2", "raid7") of another mage in the player's
+--- group (party or raid), or nil.
 function Navigation:GroupMage()
     local n = GetNumGroupMembers and GetNumGroupMembers() or 0
     if n == 0 then return nil end
@@ -273,7 +274,7 @@ function Navigation:GroupMage()
         local unit = prefix .. i
         if UnitExists(unit) and not UnitIsUnit(unit, "player") then
             local _, class = UnitClass(unit)
-            if class == "MAGE" and UnitIsConnected(unit) then return (UnitName(unit)) end
+            if class == "MAGE" and UnitIsConnected(unit) then return (UnitName(unit)), unit end
         end
     end
     return nil

@@ -10,3 +10,4 @@ __pycache__/
 .idea/
 # Local-only art (copyrighted character / personal photos) - not for the public repo
 AnimalitosPlanner/Media/icon.tga
+AnimalitosPlanner/Media/Sounds/

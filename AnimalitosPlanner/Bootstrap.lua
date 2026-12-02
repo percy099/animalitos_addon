@@ -263,6 +263,8 @@ SlashCmdList.ANIMALITOSPLANNER = function(msg)
         ns.DevScan:RunItems()
     elseif cmd == "scan" then
         ns.DevScan:Run()
+    elseif cmd == "sound" then
+        ns.Sounds:Play(ns.Sounds.MOUNT_DROP)
     elseif cmd == "reset" then
         ns.UI:ResetPosition()
     else

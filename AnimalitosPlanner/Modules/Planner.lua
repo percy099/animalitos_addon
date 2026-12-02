@@ -851,6 +851,14 @@ local function formatPattern(fmt)
     return p
 end
 
+--- True when a travel step asks the group's mage for a portal (the mini
+--- puts an "Ask" button beside it). "A  »  B" counts by its first part.
+function Planner:IsAskPortal(text)
+    if not text then return false end
+    local first = text:match(formatPattern(ns.L["PLAN_THEN"]))
+    return (first or text):match(formatPattern(ns.L["PLAN_ASK_PORTAL"])) ~= nil
+end
+
 local function spellIcon(nameOrID)
     return nameOrID and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(nameOrID) or nil
 end

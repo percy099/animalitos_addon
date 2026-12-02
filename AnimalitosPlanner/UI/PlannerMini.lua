@@ -15,6 +15,12 @@ local MAX_TRAVEL = 4 -- travel lines shown per step (the rest as "+n")
 
 local function db() return ns.Storage.db.ui end
 
+-- What "Ask" says in the group chat, and how many times (asked by the player).
+local ASK_MESSAGE = "portal mago de mrd"
+local ASK_TIMES = 2
+local ASK_COOLDOWN = 3 -- seconds the button stays disabled after a click
+local ASK_PING = "assist" -- ping type put on the mage ("Assist")
+
 Mini.undoStack = {} -- jids marked with Done in this session, newest last
 local hideSecure -- defined with the travel buttons below; used by create()
 
@@ -166,6 +172,18 @@ local function create()
         ns.MountPreview:HidePopup()
         if not InCombatLockdown() then hideSecure() end
     end)
+    -- "Ask": the group's mage is asked for the portal in the group chat.
+    f.ask = ns.UI.Button(f, "secondary")
+    f.ask:SetHeight(18)
+    ns.UI.SetButtonText(f.ask, L["MINI_ASK"], 40)
+    f.ask:SetScript("OnClick", function(self) Mini:AskPortal(self) end)
+    f.ask:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(L["MINI_ASK_TIP"]:format(ASK_MESSAGE), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    f.ask:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    f.ask:Hide()
     -- Secure travel buttons: away during combat, back after it.
     ns:On("PLAYER_REGEN_DISABLED", hideSecure)
     ns:On("PLAYER_REGEN_ENABLED", function()
@@ -212,10 +230,15 @@ end
 -- are hidden and unanchored (still allowed in PLAYER_REGEN_DISABLED) and
 -- they come back with the refresh after combat.
 local secure = {}
+local askSecure -- the secure overlay of the "Ask" button (see placeAsk)
 function hideSecure() -- the local declared at the top
     for _, b in ipairs(secure) do
         b:Hide()
         b:ClearAllPoints()
+    end
+    if askSecure then
+        askSecure:Hide()
+        askSecure:ClearAllPoints()
     end
 end
 
@@ -290,6 +313,60 @@ local function placeSecure(f, t, action)
     b:SetSize(width * k + 10, (top - bottom) * k + 4)
     b:Show()
 end
+-- Group chat slash command for the current group: instance (LFG), raid or party.
+local function groupSlash()
+    if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME) then return "/i" end
+    if IsInRaid() then return "/raid" end
+    if IsInGroup() then return "/p" end
+    return nil
+end
+
+-- "Ask" out of combat: a secure macro over the visible button that says
+-- ASK_MESSAGE ASK_TIMES times in the group chat and pings the mage
+-- (pinging is protected, only a secure button can do it). The visible
+-- button stays underneath for combat, where it only sends the chat.
+local function placeAsk(f)
+    local left, top, right, bottom = f.ask:GetLeft(), f.ask:GetTop(), f.ask:GetRight(), f.ask:GetBottom()
+    local slash = groupSlash()
+    if not (left and top and right and bottom and slash) then return end
+    if not askSecure then
+        askSecure = CreateFrame("Button", "AnimalitosPlannerAsk", UIParent, "SecureActionButtonTemplate")
+        askSecure:RegisterForClicks("AnyUp", "AnyDown")
+        askSecure:SetAttribute("type", "macro")
+        -- Hover and tooltip of the visible button.
+        local function forward(script)
+            if ExecuteFrameScript then ExecuteFrameScript(f.ask, script) return end
+            local h = f.ask:GetScript(script)
+            if h then h(f.ask) end
+        end
+        askSecure:SetScript("OnEnter", function() forward("OnEnter") end)
+        askSecure:SetScript("OnLeave", function() forward("OnLeave") end)
+        -- A few seconds without a macro, so a double click does not spam.
+        askSecure:HookScript("PostClick", function(self, _, down)
+            if down or InCombatLockdown() then return end
+            self:SetAttribute("type", nil)
+            f.ask:Disable()
+            C_Timer.After(ASK_COOLDOWN, function()
+                f.ask:Enable()
+                if not InCombatLockdown() then self:SetAttribute("type", "macro") end
+            end)
+        end)
+    end
+    local lines = {}
+    for i = 1, ASK_TIMES do lines[i] = slash .. " " .. ASK_MESSAGE end
+    local _, unit = ns.Navigation:GroupMage()
+    if unit then lines[#lines + 1] = "/ping [@" .. unit .. "] " .. ASK_PING end
+    askSecure:SetAttribute("macrotext", table.concat(lines, "\n"))
+    if f.ask:IsEnabled() then askSecure:SetAttribute("type", "macro") end
+    local k = f.ask:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    askSecure:SetFrameStrata(f:GetFrameStrata())
+    askSecure:SetFrameLevel(f:GetFrameLevel() + 20)
+    askSecure:ClearAllPoints()
+    askSecure:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * k, top * k)
+    askSecure:SetSize((right - left) * k, (top - bottom) * k)
+    askSecure:Show()
+end
+
 -- clickable: true for the current step (its first hop is where you are).
 local function travelLines(f, travel, color, clickable)
     for i, text in ipairs(travel) do
@@ -298,8 +375,15 @@ local function travelLines(f, travel, color, clickable)
             break
         end
         local action = clickable and not InCombatLockdown() and ns.Planner:TravelAction(text)
+        local ask = clickable and not f.ask:IsShown() and ns.Planner:IsAskPortal(text)
         local t = line(f, "small", action and ns.UI.COLORS.text or color)
+        if ask then t:SetWidth(INNER - f.ask:GetWidth() - 6) end
         place(f, t, ("|T%s:14:14:0:0:64:64:5:59:5:59|t  %s"):format(ns.Planner:TravelIcon(text), text), 2)
+        if ask then
+            f.ask:ClearAllPoints()
+            f.ask:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -(f.y - t:GetStringHeight()) + 1)
+            f.ask:Show()
+        end
         if action then
             -- Placed once the window has its final height (it is anchored
             -- by its middle, so a later resize moves every line).
@@ -420,6 +504,7 @@ function Mini:Refresh()
     local C = ns.UI.COLORS
     for _, t in ipairs(f.lines) do t:Hide() end
     for _, b in ipairs(f.mountBtns) do b:Hide() end
+    f.ask:Hide()
     f.used = 0
     f.secureUsed = 0
     f.pendingSecure = {}
@@ -547,6 +632,13 @@ function Mini:Refresh()
         f.sep:Hide()
     end
     f:SetHeight(f.y + PAD)
+    if f.ask:IsShown() and not InCombatLockdown() then
+        local ok, err = pcall(placeAsk, f)
+        if not ok and not f.secureError then
+            f.secureError = true
+            ns:Print("ask button: " .. tostring(err))
+        end
+    end
     for _, p in ipairs(f.pendingSecure) do
         -- Never let a failure here stop the window from drawing; say why.
         local ok, err = pcall(placeSecure, f, p[1], p[2])
@@ -554,6 +646,33 @@ function Mini:Refresh()
             f.secureError = true
             ns:Print("travel button: " .. tostring(err))
         end
+    end
+end
+
+-- Group chat for the current group: instance (LFG), raid or party.
+local function groupChannel()
+    if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) and not IsInGroup(LE_PARTY_CATEGORY_HOME) then
+        return "INSTANCE_CHAT"
+    end
+    if IsInRaid() then return "RAID" end
+    if IsInGroup() then return "PARTY" end
+    return nil
+end
+
+--- "Ask" in combat (the secure overlay is hidden then): only the chat,
+--- ASK_MESSAGE ASK_TIMES times; the ping needs the secure button. Both go
+--- out inside the click (chat sent later, outside a click, can be blocked).
+function Mini:AskPortal(button)
+    local channel = groupChannel()
+    if not channel then
+        ns:Print(L["MINI_ASK_NO_GROUP"])
+        return
+    end
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    for _ = 1, ASK_TIMES do send(ASK_MESSAGE, channel) end
+    if button then
+        button:Disable()
+        C_Timer.After(ASK_COOLDOWN, function() button:Enable() end)
     end
 end
 

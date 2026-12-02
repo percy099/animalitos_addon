@@ -4,7 +4,7 @@
 ## Notes-esES: Planificador de colección y farmeo de monturas.
 ## Notes-esMX: Planificador de colección y farmeo de monturas.
 ## Author: AnimalitosPlanner Team
-## Version: 0.32.11
+## Version: 0.33.1
 ## Category: Collections
 ## IconTexture: Interface\AddOns\AnimalitosPlanner\Media\icon
 ## SavedVariables: AnimalitosPlannerDB
@@ -31,6 +31,7 @@ Modules\Collection.lua
 Modules\Eligibility.lua
 Modules\FarmList.lua
 Modules\Planner.lua
+Modules\Sounds.lua
 Integrations\Navigation.lua
 Integrations\MinimapButton.lua
 Modules\Probe.lua
